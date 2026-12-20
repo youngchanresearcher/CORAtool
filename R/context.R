@@ -31,6 +31,12 @@ REGULAR_OUTPUT <- "^([a-zA-Z0-9]+)"
 #' @param algorithm `"ON-DC"` (the classical Quine-McCluskey algorithm over
 #'   positive and don't care terms) or `"ON-OFF"` (McCluskey's modified
 #'   algorithm over positive and negative terms).
+#' @param domains Optional named list declaring the values a condition can
+#'   take, e.g. `list(EBA = 0:2)`. Each domain must be `0, 1, ..., k - 1` with
+#'   `k >= 2`, and every value in the data must lie in it. A declared
+#'   condition may leave values of its domain unobserved, and may even be
+#'   constant in the data; the unobserved values are treated as remainders.
+#'   Conditions without a declaration keep the domain read off the data.
 #'
 #' @return An object of class `cora_context`.
 #'
@@ -52,7 +58,8 @@ cora_context <- function(data,
                          inc_score2 = NULL,
                          U = NULL,
                          rename_columns = FALSE,
-                         algorithm = c("ON-DC", "ON-OFF")) {
+                         algorithm = c("ON-DC", "ON-OFF"),
+                         domains = NULL) {
   if (!is.data.frame(data)) stopf("`data` must be a data frame.")
   if (!is.character(output_labels) || length(output_labels) == 0L ||
       anyNA(output_labels) || !all(nzchar(output_labels))) {
@@ -90,6 +97,7 @@ cora_context <- function(data,
   ctx$rename_columns <- isTRUE(rename_columns)
   ctx$output_labels <- output_labels
   ctx$algorithm <- algorithm
+  ctx$domains <- check_domains(domains)
 
   ctx$multi_output <- length(output_labels) > 1L
   ctx$multivalue_output <- FALSE
@@ -230,6 +238,9 @@ validate_context <- function(ctx) {
   if (length(ctx$input_labels) == 0L) {
     stopf("No input columns were found.")
   }
+  ## Checked once the outcomes are known, so that a domain declared for an
+  ## outcome is reported as such rather than accepted as a condition's.
+  check_domains_against_data(ctx$domains, ctx$data, ctx$input_labels)
 
   ## An outcome used as one of its own conditions explains itself perfectly
   ## and says nothing about anything else, so the answer is never the one
@@ -243,13 +254,18 @@ validate_context <- function(ctx) {
   input_data <- ctx$data[ctx$input_labels]
   if (is.null(ctx$input_data)) ctx$input_data <- input_data
 
-  constant <- vapply(input_data, function(v) length(unique(v)) == 1L, logical(1))
+  ## A declared domain says the condition can vary even where the data
+  ## happen not to, so only undeclared conditions are tested for constancy
+  ## and for their coding.
+  declared <- names(input_data) %in% names(ctx$domains)
+  constant <- vapply(input_data, function(v) length(unique(v)) == 1L,
+                     logical(1)) & !declared
   if (any(constant)) {
     stopf("Please respecify your input data - constants are not allowed (%s).",
           paste(names(input_data)[constant], collapse = ", "))
   }
 
-  check_zero_based(input_data)
+  check_zero_based(input_data[!declared])
 
   ctx$validated <- TRUE
   invisible(ctx)
@@ -323,6 +339,9 @@ preprocess_data <- function(ctx) {
     new_names <- COLUMN_LABELS[seq_len(l)]
     ctx$rename_dictionary <- stats::setNames(new_names, ctx$input_labels)
     names(res)[match(ctx$input_labels, names(res))] <- new_names
+    if (length(ctx$domains)) {
+      names(ctx$domains) <- ctx$rename_dictionary[names(ctx$domains)]
+    }
     ctx$input_labels <- new_names
   }
 
@@ -359,11 +378,12 @@ cora_truth_table <- function(ctx, raw = FALSE) {
 ## that has collapsed to a single value is still treated as binary.
 context_levels <- function(ctx) {
   inputs <- ctx$preprocessed_data[ctx$input_labels]
-  if (length(ctx$input_labels) == 1L) {
+  if (length(ctx$input_labels) == 1L && !has_domain(ctx, ctx$input_labels)) {
     return(length(inputs[[1L]]))
   }
-  vapply(inputs, function(v) {
-    u <- unique_in_order(v)
+  vapply(ctx$input_labels, function(col) {
+    if (has_domain(ctx, col)) return(length(ctx$domains[[col]]))
+    u <- unique_in_order(inputs[[col]])
     if (length(u) > 1L) length(u) else 2L
   }, integer(1), USE.NAMES = FALSE)
 }
@@ -372,13 +392,16 @@ context_levels <- function(ctx) {
 ## span the full configuration space of the ON-DC algorithm.
 context_dims <- function(ctx) {
   inputs <- ctx$preprocessed_data[ctx$input_labels]
-  if (length(ctx$input_labels) == 1L) {
+  if (length(ctx$input_labels) == 1L && !has_domain(ctx, ctx$input_labels)) {
     return(list(as.integer(inputs[[1L]])))
   }
-  lapply(inputs, function(v) {
-    u <- as.integer(unique_in_order(v))
+  out <- lapply(ctx$input_labels, function(col) {
+    if (has_domain(ctx, col)) return(ctx$domains[[col]])
+    u <- as.integer(unique_in_order(inputs[[col]]))
     if (length(u) > 1L) u else c(0L, 1L)
   })
+  names(out) <- ctx$input_labels
+  out
 }
 
 ## CORA expects conditions coded from zero upwards. Refusing such data is
@@ -406,8 +429,62 @@ check_zero_based <- function(input_data) {
 
 ## The values each input column actually takes in the truth table, sorted.
 context_value_sets <- function(ctx) {
-  lapply(ctx$preprocessed_data[ctx$input_labels],
-         function(v) sort(unique(as.integer(v))))
+  out <- lapply(ctx$input_labels, function(col) {
+    if (has_domain(ctx, col)) return(ctx$domains[[col]])
+    sort(unique(as.integer(ctx$preprocessed_data[[col]])))
+  })
+  names(out) <- ctx$input_labels
+  out
+}
+
+## ------------------------------------------------------------------ domains
+
+has_domain <- function(ctx, col) {
+  length(col) == 1L && !is.null(ctx$domains) && col %in% names(ctx$domains)
+}
+
+## A domain is declared in the same coding the data must use: 0, 1, ...,
+## k - 1. Anything else would let a declaration reintroduce the gaps that
+## check_zero_based() exists to keep out.
+check_domains <- function(domains) {
+  if (is.null(domains)) return(NULL)
+  if (!is.list(domains) || length(domains) == 0L || is.null(names(domains)) ||
+      anyNA(names(domains)) || !all(nzchar(names(domains)))) {
+    stopf("`domains` must be a named list, e.g. list(EBA = 0:2).")
+  }
+  dup <- unique(names(domains)[duplicated(names(domains))])
+  if (length(dup)) {
+    stopf("`domains` declares the same condition twice: %s.",
+          paste(sQuote(dup, q = FALSE), collapse = ", "))
+  }
+  for (nm in names(domains)) {
+    d <- domains[[nm]]
+    ok <- is.numeric(d) && length(d) >= 2L && !anyNA(d) &&
+      all(d == as.integer(d)) &&
+      identical(sort(unique(as.integer(d))), seq.int(0L, length(d) - 1L))
+    if (!ok) {
+      stopf(paste0("The domain of '%s' must be 0, 1, ..., k - 1 with at ",
+                   "least two values, e.g. 0:2."), nm)
+    }
+  }
+  lapply(domains, function(d) sort(as.integer(d)))
+}
+
+check_domains_against_data <- function(domains, data, inputs) {
+  if (is.null(domains)) return(invisible(NULL))
+  unknown <- setdiff(names(domains), inputs)
+  if (length(unknown)) {
+    stopf("`domains` names column(s) that are not conditions: %s.",
+          paste(sQuote(unknown, q = FALSE), collapse = ", "))
+  }
+  for (nm in names(domains)) {
+    outside <- setdiff(as.integer(data[[nm]]), domains[[nm]])
+    if (length(outside)) {
+      stopf("Column '%s' holds value(s) outside its declared domain: %s.",
+            nm, paste(sort(outside), collapse = ", "))
+    }
+  }
+  invisible(NULL)
 }
 
 ## Builds the configuration space used by the ON-DC algorithm: every input

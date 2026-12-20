@@ -23,6 +23,9 @@
 #' @param algorithm `"ON-DC"` or `"ON-OFF"`.
 #' @param automatic If `TRUE`, the search widens the tuple length until a
 #'   non-zero solution is found.
+#' @param domains Optional named list of declared condition domains, as in
+#'   [cora_context()]. Each tuple receives the declarations of its own
+#'   conditions.
 #'
 #' @return A data frame with one row per tuple, holding the number of
 #'   irredundant solutions and the best inclusion, coverage and combined
@@ -49,7 +52,8 @@ cora_data_mining <- function(data,
                              inc_score2 = NULL,
                              U = NULL,
                              algorithm = c("ON-DC", "ON-OFF"),
-                             automatic = FALSE) {
+                             automatic = FALSE,
+                             domains = NULL) {
   algorithm <- match.arg(algorithm)
   plain_outputs <- sub(OUTPUT_PATTERN, "\\1", output_labels)
   if (is.null(input_labels)) {
@@ -62,11 +66,16 @@ cora_data_mining <- function(data,
   ## Checked here as well as in the context: the per-tuple loop treats a
   ## failed analysis as a tuple with no solution, which would turn a coding
   ## problem into a row of zeros rather than a message.
-  check_zero_based(data[input_labels])
+  domains <- check_domains(domains)
+  check_domains_against_data(domains, data, input_labels)
+  check_zero_based(data[setdiff(input_labels, names(domains))])
 
   combos <- utils::combn(input_labels, len_of_tuple, simplify = FALSE)
   rows <- lapply(combos, function(cols) {
+    tuple_domains <- domains[intersect(names(domains), cols)]
+    if (length(tuple_domains) == 0L) tuple_domains <- NULL
     ctx <- cora_context(data, output_labels, input_labels = cols,
+                        domains = tuple_domains,
                         case_col = case_col, n_cut = n_cut,
                         inc_score1 = inc_score1, inc_score2 = inc_score2,
                         U = U, algorithm = algorithm)
@@ -112,5 +121,5 @@ cora_data_mining <- function(data,
   }
   cora_data_mining(data, output_labels, len_of_tuple + 1L, input_labels,
                    case_col, n_cut, inc_score1, inc_score2, U, algorithm,
-                   automatic)
+                   automatic, domains)
 }

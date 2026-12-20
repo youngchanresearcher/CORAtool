@@ -14,7 +14,8 @@ cora_context(
   inc_score2 = NULL,
   U = NULL,
   rename_columns = FALSE,
-  algorithm = c("ON-DC", "ON-OFF")
+  algorithm = c("ON-DC", "ON-OFF"),
+  domains = NULL
 )
 }
 \arguments{
@@ -48,6 +49,13 @@ letters in alphabetical order.}
 \item{algorithm}{\code{"ON-DC"} (the classical Quine-McCluskey algorithm over
 positive and don't care terms) or \code{"ON-OFF"} (McCluskey's modified
 algorithm over positive and negative terms).}
+
+\item{domains}{Optional named list declaring the values a condition can
+take, e.g. \code{list(EBA = 0:2)}. Each domain must be \verb{0, 1, ..., k - 1} with
+\code{k >= 2}, and every value in the data must lie in it. A declared
+condition may leave values of its domain unobserved, and may even be
+constant in the data; the unobserved values are treated as remainders.
+Conditions without a declaration keep the domain read off the data.}
 }
 \value{
 An object of class \code{cora_context}.

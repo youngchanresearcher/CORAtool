@@ -15,7 +15,8 @@ cora_data_mining(
   inc_score2 = NULL,
   U = NULL,
   algorithm = c("ON-DC", "ON-OFF"),
-  automatic = FALSE
+  automatic = FALSE,
+  domains = NULL
 )
 }
 \arguments{
@@ -47,6 +48,10 @@ function value of 0, or \code{NULL}.}
 
 \item{automatic}{If \code{TRUE}, the search widens the tuple length until a
 non-zero solution is found.}
+
+\item{domains}{Optional named list of declared condition domains, as in
+\code{\link[=cora_context]{cora_context()}}. Each tuple receives the declarations of its own
+conditions.}
 }
 \value{
 A data frame with one row per tuple, holding the number of

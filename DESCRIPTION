@@ -1,7 +1,7 @@
 Package: CORAtool
 Type: Package
 Title: Combinational Regularity Analysis
-Version: 0.1.2
+Version: 0.1.2.9000
 Authors@R: c(
     person("Young", "Chan", email = "youngchanresearcher@gmail.com",
            role = c("aut", "cre", "cph"),

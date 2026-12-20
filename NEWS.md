@@ -1,3 +1,20 @@
+# CORAtool 0.1.2.9000 (development)
+
+First step of the engine extensions that SCORA and TCORA build on. Nothing
+changes for an analysis that does not use the new argument.
+
+* `cora_context()` and `cora_data_mining()` gain `domains`, a named list that
+  declares the values a condition can take, e.g. `list(EBA = 0:2)`. A
+  declared condition may leave values unobserved, or be constant in the
+  data, without being refused; its unobserved values become remainders, and
+  a literal that spans the whole declared domain drops out of the term.
+  A domain must be `0, 1, ..., k - 1`, every value in the data must lie in
+  it, and only conditions can be declared.
+* Checked by randomised comparison: on 271 data sets, declaring the domain the
+  data already show leaves every prime implicant and solution unchanged
+  under both algorithms, and with an unobserved value added to a domain the
+  two algorithms still return the same prime implicants and solutions.
+
 # CORAtool 0.1.2
 
 Changes asked for by CRAN on the first submission. No result changes.
